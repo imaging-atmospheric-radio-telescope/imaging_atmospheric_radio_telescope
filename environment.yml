@@ -1,0 +1,29 @@
+
+# Conda environment for imaging_atmospheric_radio_telescope (IART).
+
+name: iart
+channels:
+  - conda-forge
+
+dependencies:
+  - python=3.12
+  - pip
+  - numpy>=2.0
+  - scipy>=1.15
+  - pandas
+  - matplotlib
+  - astropy
+  - scikit-learn
+  - shapely
+  - pytest
+  - setuptools<70
+  - pip:
+      - sebastians_matplotlib_addons>=0.0.19
+      - json_utils_sebastian-achim-mueller>=0.0.5
+      - rename_after_writing>=0.0.12
+      - homogeneous_transformation>=0.0.1.1.7.2
+      - spherical_coordinates>=0.1.8
+      - binning_utils_sebastian-achim-mueller>=0.0.20
+      - solid_angle_utils>=0.1.2
+      - thin_lens>=0.0.3
+      - optic_object_wavefronts>=1.3.17
