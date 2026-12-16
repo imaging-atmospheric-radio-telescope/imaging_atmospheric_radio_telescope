@@ -33,6 +33,16 @@ def simulate_telescope_response(
     logger=None,
 ):
     assert mirror_to_camera_energy_scale_factor >= 0
+    if telescope.get("huygens_propagator", "kirchhoff") == "kirchhoff":
+        if mirror_to_camera_energy_scale_factor != 1.0:
+            raise ValueError(
+                "The 'kirchhoff' Huygens propagator conserves energy without "
+                "a fitted calibration factor. Got "
+                f"mirror_to_camera_energy_scale_factor="
+                f"{mirror_to_camera_energy_scale_factor}. Use 1.0, or set "
+                "telescope['huygens_propagator']='legacy' to reproduce old "
+                "results."
+            )
 
     logger = iaat_logger.LoggerStdout_if_logger_is_None(logger)
     os.makedirs(out_dir, exist_ok=True)
@@ -117,12 +127,11 @@ def simulate_telescope_response(
                 )
             )
 
-            # apply calibration scale factor
-            # ------------------------------
-            # this factor must be estimated using the statistics of many
-            # plane wave observations.
-            # The factor is meant to account for an offset which we can not
-            # yet find an explanation for yet.
+            # apply calibration scale factor (legacy propagator only)
+            # ------------------------------------------------------
+            # The legacy propagator lacks the 1/lambda (time derivative) of the
+            # Huygens-Fresnel kernel; its fitted factor u compensates this at
+            # the calibration frequency only. For 'kirchhoff' the factor is 1.
 
             E_feed_horns_scatters[:] *= np.sqrt(
                 mirror_to_camera_energy_scale_factor

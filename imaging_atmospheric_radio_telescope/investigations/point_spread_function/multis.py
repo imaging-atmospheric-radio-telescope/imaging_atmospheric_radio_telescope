@@ -94,15 +94,15 @@ def run_job(job):
         telescope_key=job["telescope_key"],
     )
 
-    ecsf = calibration.read_energy_conservation_scale_factor(
+    mirror_to_camera_energy_scale_factor = calibration.resolve_mirror_to_camera_energy_scale_factor(
+        telescope=telescope,
         path=os.path.join(
             job["work_dir"],
             "calibration",
             job["telescope_key"],
             "energy_conservation_scale_factor.json",
-        )
+        ),
     )
-    mirror_to_camera_energy_scale_factor = ecsf["fitted_energy_scale_factor"]
 
     source_config = production.radio_from_plane_wave.make_config()
     source_config["plane_waves"] = {}

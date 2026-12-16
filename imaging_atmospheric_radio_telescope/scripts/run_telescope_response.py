@@ -42,15 +42,18 @@ telescope, timing, _ = (
     )
 )
 
-ecsf = iart.calibration.read_energy_conservation_scale_factor(
-    path=os.path.join(
-        psf_investigation_dir,
-        "calibration",
-        telescope_key,
-        "energy_conservation_scale_factor.json",
+# 1.0 for the 'kirchhoff' propagator; the fitted u only for 'legacy'.
+mirror_to_camera_energy_scale_factor = (
+    iart.calibration.resolve_mirror_to_camera_energy_scale_factor(
+        telescope=telescope,
+        path=os.path.join(
+            psf_investigation_dir,
+            "calibration",
+            telescope_key,
+            "energy_conservation_scale_factor.json",
+        ),
     )
 )
-mirror_to_camera_energy_scale_factor = ecsf["fitted_energy_scale_factor"]
 
 iart.production.simulate_telescope_response(
     out_dir=work_dir,

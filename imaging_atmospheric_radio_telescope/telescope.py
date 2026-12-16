@@ -13,6 +13,7 @@ from . import camera
 from . import electric_fields
 from . import theory
 from . import lownoiseblock
+from . import huygens
 
 
 def make_mirror_scatter_center_positions_rectangular(
@@ -415,8 +416,39 @@ def make_matrix(
     return imma
 
 
-def make_telescope(mirror, sensor, lnb, speed_of_light_m_per_s):
+HUYGENS_PROPAGATORS = ["kirchhoff", "legacy"]
+
+
+def make_telescope(
+    mirror,
+    sensor,
+    lnb,
+    speed_of_light_m_per_s,
+    huygens_propagator="kirchhoff",
+    huygens_max_frequency_Hz=None,
+):
+    """
+    Parameters
+    ----------
+    huygens_propagator : str
+        'kirchhoff' (default): Kirchhoff/Huygens-Fresnel kernel
+        A_SM K / (2 pi c r) applied to dE/dt with exact delays. No calibration
+        factor is needed or allowed.
+        'legacy': the original weights
+        sqrt(A_SM/A_SF) sqrt(Q/N) sqrt(1/M) sqrt(v) with linearly interpolated
+        delays, which needs the fitted mirror_to_camera_energy_scale_factor u.
+        Kept only to reproduce earlier results; its energy response scales
+        with 1/frequency^2.
+    huygens_max_frequency_Hz : float or None
+        Only for 'kirchhoff'. Band limit of the propagated fields, to save
+        compute time. None keeps all frequencies up to Nyquist.
+    """
+    assert (
+        huygens_propagator in HUYGENS_PROPAGATORS
+    ), f"huygens_propagator '{huygens_propagator}' not in {HUYGENS_PROPAGATORS}"
     tele = {}
+    tele["huygens_propagator"] = huygens_propagator
+    tele["huygens_max_frequency_Hz"] = huygens_max_frequency_Hz
     tele["sensor"] = sensor
     tele["mirror"] = mirror
     tele["lnb"] = lnb
@@ -450,6 +482,10 @@ def make_telescope_like_other_but_different_sensor(telescope, sensor):
         lnb=copy.copy(telescope["lnb"]),
         speed_of_light_m_per_s=copy.copy(
             telescope["matrix"]["speed_of_light_m_per_s"]
+        ),
+        huygens_propagator=telescope.get("huygens_propagator", "kirchhoff"),
+        huygens_max_frequency_Hz=telescope.get(
+            "huygens_max_frequency_Hz", None
         ),
     )
 
@@ -519,13 +555,102 @@ def propagate_electric_field_from_mirror_to_region_of_interest_sensor(
     return E_sensor
 
 
+def get_feed_horn_scatter_center_positions_m(telescope):
+    """
+    Positions of the camera screen's scatter centers, ordered as
+    ifh * num_scatter_centers_per_feed_horn + isu.
+    """
+    camera = telescope["sensor"]
+    fh = np.asarray(camera["feed_horn_positions_m"], dtype=float)
+    rel = np.asarray(
+        camera["feed_horn_relative_scatter_center_positions_m"], dtype=float
+    )
+    return (fh[:, None, :] + rel[None, :, :]).reshape(-1, 3)
+
+
 def propagate_electric_field_from_mirror_to_sensor(
     telescope,
     mirror_electric_fields,
     num_time_slices,
 ):
     """
-    ===
+    Propagate the electric fields from the mirror's scatter centers to the
+    camera screen's scatter centers using telescope["huygens_propagator"].
+    """
+    method = telescope.get("huygens_propagator", "kirchhoff")
+    if method == "kirchhoff":
+        return propagate_electric_field_from_mirror_to_sensor_kirchhoff(
+            telescope=telescope,
+            mirror_electric_fields=mirror_electric_fields,
+            num_time_slices=num_time_slices,
+        )
+    elif method == "legacy":
+        return propagate_electric_field_from_mirror_to_sensor_legacy(
+            telescope=telescope,
+            mirror_electric_fields=mirror_electric_fields,
+            num_time_slices=num_time_slices,
+        )
+    else:
+        raise ValueError(f"Unknown huygens_propagator '{method}'.")
+
+
+def propagate_electric_field_from_mirror_to_sensor_kirchhoff(
+    telescope,
+    mirror_electric_fields,
+    num_time_slices,
+):
+    """
+    Kirchhoff / Huygens-Fresnel propagation, see module huygens.
+    The output has the same layout, time window and start time as the legacy
+    propagation, but needs no calibration factor.
+    """
+    camera = telescope["sensor"]
+    mirror = telescope["mirror"]
+    E_mirror = mirror_electric_fields
+    c = telescope["matrix"]["speed_of_light_m_per_s"]
+    min_time_delay_s = np.min(telescope["matrix"]["time_delays_s"])
+
+    screen_positions_m = get_feed_horn_scatter_center_positions_m(telescope)
+    weights, distances_m = huygens.make_amplitude_weights(
+        mirror_positions_m=mirror["scatter_center_positions_m"],
+        mirror_scatter_center_area_m2=mirror["scatter_center_area_m2"],
+        screen_positions_m=screen_positions_m,
+        speed_of_light_m_per_s=c,
+        focal_point_m=[0.0, 0.0, mirror["focal_length_m"]],
+    )
+
+    E_out = time_series.zeros(
+        time_slice_duration_s=E_mirror.time_slice_duration_s,
+        num_time_slices=num_time_slices,
+        num_channels=screen_positions_m.shape[0],
+        num_components=E_mirror.num_components,
+        global_start_time_s=E_mirror.global_start_time_s + min_time_delay_s,
+        si_unit=E_mirror.si_unit,
+        dtype=E_mirror.dtype,
+    )
+    E_out._x[:] = huygens.propagate(
+        mirror_fields=E_mirror._x,
+        mirror_time_slice_duration_s=E_mirror.time_slice_duration_s,
+        mirror_global_start_time_s=E_mirror.global_start_time_s,
+        weights=weights,
+        distances_m=distances_m,
+        speed_of_light_m_per_s=c,
+        output_global_start_time_s=E_out.global_start_time_s,
+        output_num_time_slices=num_time_slices,
+        max_frequency_Hz=telescope.get("huygens_max_frequency_Hz", None),
+    )
+    return E_out
+
+
+def propagate_electric_field_from_mirror_to_sensor_legacy(
+    telescope,
+    mirror_electric_fields,
+    num_time_slices,
+):
+    """
+    Original propagation (Mueller et al. 2027, Eq. 12 and 19).
+    Its energy response scales with 1/frequency^2 and needs the fitted
+    mirror_to_camera_energy_scale_factor u. Kept to reproduce old results.
     """
     assert (
         0.0

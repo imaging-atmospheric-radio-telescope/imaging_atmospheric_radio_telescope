@@ -324,3 +324,16 @@ def read_energy_conservation_scale_factor(path):
     with open(path, "rt") as f:
         ec = json_utils.loads(f.read())
     return ec
+
+
+def resolve_mirror_to_camera_energy_scale_factor(telescope, path):
+    """
+    The factor u to pass to production.simulate_telescope_response.
+    For the 'kirchhoff' propagator it is 1.0 by construction (no fit).
+    For the 'legacy' propagator it is read from the fitted calibration in
+    'path' (energy_conservation_scale_factor.json).
+    """
+    if telescope.get("huygens_propagator", "kirchhoff") == "kirchhoff":
+        return 1.0
+    ecsf = read_energy_conservation_scale_factor(path=path)
+    return ecsf["fitted_energy_scale_factor"]

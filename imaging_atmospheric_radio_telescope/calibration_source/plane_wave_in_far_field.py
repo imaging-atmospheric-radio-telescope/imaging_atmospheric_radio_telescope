@@ -41,8 +41,11 @@ def calculate_total_energy_from_config(config, area_m2):
     sw = config["sine_wave"]
     P_W = area_m2 * _power["pointing_vector_magnitude_W_per_m2"]
     Ene_J = P_W * sw["emission_duration_s"]
-    Ene_ramp_up_J = 0.5 * P_W * sw["emission_ramp_up_duration_s"]
-    Ene_ramp_down_J = 0.5 * P_W * sw["emission_ramp_down_duration_s"]
+    # The ramps are linear in the electric field's amplitude
+    # (see sine_wave_ramp), so the power ramps quadratically and each ramp
+    # carries 1/3 (not 1/2) of the plateau's power times its duration.
+    Ene_ramp_up_J = (1.0 / 3.0) * P_W * sw["emission_ramp_up_duration_s"]
+    Ene_ramp_down_J = (1.0 / 3.0) * P_W * sw["emission_ramp_down_duration_s"]
 
     return Ene_ramp_up_J + Ene_J + Ene_ramp_down_J
 

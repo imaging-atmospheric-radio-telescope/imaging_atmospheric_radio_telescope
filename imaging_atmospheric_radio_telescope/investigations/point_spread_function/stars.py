@@ -348,17 +348,15 @@ def run_job(job):
     )
 
     if job["apply_mirror_to_camera_energy_scale_factor"]:
-        ecsf = calibration.read_energy_conservation_scale_factor(
+        mirror_to_camera_energy_scale_factor = calibration.resolve_mirror_to_camera_energy_scale_factor(
+            telescope=tscope,
             path=os.path.join(
                 job["work_dir"],
                 "calibration",
                 job["telescope_key"],
                 "energy_conservation_scale_factor.json",
-            )
+            ),
         )
-        mirror_to_camera_energy_scale_factor = ecsf[
-            "fitted_energy_scale_factor"
-        ]
     else:
         mirror_to_camera_energy_scale_factor = 1.0
 

@@ -93,6 +93,12 @@ def make_telescope_timing_and_site(
         mirror=_mirror,
         lnb=_lnb,
         speed_of_light_m_per_s=signal.SPEED_OF_LIGHT_M_PER_S,
+        huygens_propagator=telescope_config.get(
+            "huygens_propagator", "kirchhoff"
+        ),
+        huygens_max_frequency_Hz=telescope_config.get(
+            "huygens_max_frequency_Hz", None
+        ),
     )
     tscope = calibration.add_calibration_to_telescope(
         telescope=tscope,

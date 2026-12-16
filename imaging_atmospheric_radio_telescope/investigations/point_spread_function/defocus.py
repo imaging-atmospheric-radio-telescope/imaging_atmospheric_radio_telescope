@@ -81,15 +81,15 @@ def run_job(job):
         sensor_distance_m=job["sensor_distance_m"],
     )
 
-    ecsf = calibration.read_energy_conservation_scale_factor(
+    mirror_to_camera_energy_scale_factor = calibration.resolve_mirror_to_camera_energy_scale_factor(
+        telescope=telescope,
         path=os.path.join(
             job["work_dir"],
             "calibration",
             job["telescope_key"],
             "energy_conservation_scale_factor.json",
-        )
+        ),
     )
-    mirror_to_camera_energy_scale_factor = ecsf["fitted_energy_scale_factor"]
 
     source_frequency_Hz = np.mean(
         lownoiseblock.input_frequency_start_stop_Hz(telescope["lnb"])
