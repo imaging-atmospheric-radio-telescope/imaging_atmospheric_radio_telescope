@@ -99,6 +99,9 @@ def make_telescope_timing_and_site(
         huygens_max_frequency_Hz=telescope_config.get(
             "huygens_max_frequency_Hz", None
         ),
+        feed_horn_combination=telescope_config.get(
+            "feed_horn_combination", "mean"
+        ),
     )
     tscope = calibration.add_calibration_to_telescope(
         telescope=tscope,

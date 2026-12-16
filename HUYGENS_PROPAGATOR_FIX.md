@@ -82,3 +82,33 @@ legacy propagation.
   not measure energy conservation.
 * `Q` is still computed by `calibration.make_calibration` (a useful PSF
   diagnostic) but no longer enters the propagation.
+
+## Pixel electric field (feed-horn combination)
+
+The N electric fields sampled across a pixel's opening were combined with the
+signed-square rule of paper Eq. 20-22. That rule is nonlinear: whenever the N
+fields differ (any air shower), it creates sum and difference frequencies. With
+CoREAS traces at 13 ps sampling (62 % of the energy above 20 GHz), the mixing
+products land in the low bands. For a 1 TeV gamma (Large telescope, 112 m from
+the core) it put 7.4x (1-2 GHz), 4.2x (2-4 GHz), 2.8x (4-8 GHz), 1.3x (8-12 GHz)
+too much energy into the pixels and lowered the 1-2 GHz image contrast
+(peak/median) from 479 to 58.
+
+Now, without assuming an antenna (`feed_horn_combination="mean"`, default):
+
+* `feed_horns/electric_fields.tar`: the pixel's electric field = mean of the N
+  field vectors over its opening, all three components. Linear, creates no
+  frequencies; a field that is the same over the opening is returned exactly.
+* `feed_horns/energy.npy`: energy of that field over the pixel area.
+* `feed_horns/energy_incoherent.npy` (new): sum of the energies at the N points,
+  i.e. the energy arriving on the opening, an upper bound for any antenna.
+* `feed_horns/scatter.electric_fields.tar` (with
+  `save_feed_horns_scatter_electric_fields=True`): the N raw fields per pixel,
+  to apply any antenna model later.
+
+`feed_horn_combination="eq22"` reproduces the old rule. Tests:
+`tests/test_feed_horn_combination.py`.
+
+Note: 7 points per pixel are about one wavelength apart at 12 GHz (Large
+telescope). Whether that samples the field over the opening well enough can be
+checked with the sensor's `feed_horn_oversampling_order`.

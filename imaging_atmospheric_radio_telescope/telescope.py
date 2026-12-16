@@ -417,6 +417,7 @@ def make_matrix(
 
 
 HUYGENS_PROPAGATORS = ["kirchhoff", "legacy"]
+FEED_HORN_COMBINATIONS = ["mean", "eq22"]
 
 
 def make_telescope(
@@ -426,6 +427,7 @@ def make_telescope(
     speed_of_light_m_per_s,
     huygens_propagator="kirchhoff",
     huygens_max_frequency_Hz=None,
+    feed_horn_combination="mean",
 ):
     """
     Parameters
@@ -442,13 +444,26 @@ def make_telescope(
     huygens_max_frequency_Hz : float or None
         Only for 'kirchhoff'. Band limit of the propagated fields, to save
         compute time. None keeps all frequencies up to Nyquist.
+    feed_horn_combination : str
+        How the N electric fields sampled across a pixel's opening become the
+        pixel's electric field.
+        'mean' (default): the mean of the N field vectors, i.e. the field
+        averaged over the pixel's opening. Linear: it creates no frequencies,
+        and assumes no particular antenna (all three components are kept).
+        'eq22': the original signed-square combination (paper Eq. 20-22).
+        It is nonlinear and mixes frequencies when the N fields differ.
+        Kept only to reproduce earlier results.
     """
+    assert (
+        feed_horn_combination in FEED_HORN_COMBINATIONS
+    ), f"feed_horn_combination '{feed_horn_combination}' not in {FEED_HORN_COMBINATIONS}"
     assert (
         huygens_propagator in HUYGENS_PROPAGATORS
     ), f"huygens_propagator '{huygens_propagator}' not in {HUYGENS_PROPAGATORS}"
     tele = {}
     tele["huygens_propagator"] = huygens_propagator
     tele["huygens_max_frequency_Hz"] = huygens_max_frequency_Hz
+    tele["feed_horn_combination"] = feed_horn_combination
     tele["sensor"] = sensor
     tele["mirror"] = mirror
     tele["lnb"] = lnb
@@ -487,6 +502,7 @@ def make_telescope_like_other_but_different_sensor(telescope, sensor):
         huygens_max_frequency_Hz=telescope.get(
             "huygens_max_frequency_Hz", None
         ),
+        feed_horn_combination=telescope.get("feed_horn_combination", "mean"),
     )
 
 
@@ -769,6 +785,72 @@ def propagate_electric_field_from_mirror_to_sensor_legacy(
 def camera_screen_scatter_centers_to_feed_horns(
     E_feed_horns_scatters, telescope
 ):
+    """
+    Combine the N electric fields sampled across each pixel's opening into
+    one electric field per pixel, using telescope["feed_horn_combination"].
+    """
+    method = telescope.get("feed_horn_combination", "mean")
+    if method == "mean":
+        return camera_screen_scatter_centers_to_feed_horns_mean(
+            E_feed_horns_scatters=E_feed_horns_scatters, telescope=telescope
+        )
+    elif method == "eq22":
+        return camera_screen_scatter_centers_to_feed_horns_eq22(
+            E_feed_horns_scatters=E_feed_horns_scatters, telescope=telescope
+        )
+    else:
+        raise ValueError(f"Unknown feed_horn_combination '{method}'.")
+
+
+def camera_screen_scatter_centers_to_feed_horns_mean(
+    E_feed_horns_scatters, telescope
+):
+    """
+    Pixel field = mean of the N field vectors across the pixel's opening
+    (all components). Linear and antenna-agnostic: for a field that is the
+    same at all N points it returns that field exactly; where the field varies
+    across the opening, the parts that are out of phase average out.
+
+    The pixel's energy computed from this field with the pixel area is what
+    an ideal, uniformly illuminated aperture of that size would receive. The
+    energy arriving on the opening regardless of antenna (an upper bound for
+    any antenna) is the sum over the N points, see
+    incoherent_energy_per_feed_horn.
+    """
+    camera = telescope["sensor"]
+    K = camera["num_feed_horns"]
+    N = camera["num_scatter_centers_per_feed_horn"]
+    E_feed_horns = time_series.zeros_like(
+        other=E_feed_horns_scatters, num_channels=K
+    )
+    x = E_feed_horns_scatters._x
+    assert x.shape[0] == K * N
+    E_feed_horns._x[:] = x.reshape(K, N, x.shape[1], x.shape[2]).mean(axis=1)
+    return E_feed_horns
+
+
+def incoherent_energy_per_feed_horn(energy_per_scatter_center, telescope):
+    """
+    Sum of the energies at the N points of each pixel's opening: the energy
+    arriving on the opening, independent of any antenna model.
+    """
+    camera = telescope["sensor"]
+    K = camera["num_feed_horns"]
+    N = camera["num_scatter_centers_per_feed_horn"]
+    e = np.asarray(energy_per_scatter_center)
+    assert e.shape[0] == K * N
+    return e.reshape(K, N).sum(axis=1)
+
+
+def camera_screen_scatter_centers_to_feed_horns_eq22(
+    E_feed_horns_scatters, telescope
+):
+    """
+    Original combination (Mueller et al. 2027, Eq. 20-22): signed squares of
+    the N fields, summed, then a signed square root. Nonlinear: when the N
+    fields differ it creates sum and difference frequencies (intermodulation).
+    Kept only to reproduce earlier results.
+    """
     camera = telescope["sensor"]
 
     E_feed_horns = time_series.zeros_like(

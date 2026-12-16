@@ -148,6 +148,17 @@ def simulate_telescope_response(
             with open(os.path.join(tmp_dir, "scatter.energy.npy"), "wb") as f:
                 np.save(file=f, arr=Ene_feed_horns_scatter)
 
+            # energy arriving on each pixel's opening (no antenna model)
+            if telescope["sensor"]["__type__"] == "camera":
+                Ene_incoherent = simtelescope.incoherent_energy_per_feed_horn(
+                    energy_per_scatter_center=Ene_feed_horns_scatter,
+                    telescope=telescope,
+                )
+                with open(
+                    os.path.join(tmp_dir, "energy_incoherent.npy"), "wb"
+                ) as f:
+                    np.save(file=f, arr=Ene_incoherent)
+
             if save_feed_horns_scatter_electric_fields:
                 time_series.write(
                     path=os.path.join(tmp_dir, "scatter.electric_fields.tar"),
