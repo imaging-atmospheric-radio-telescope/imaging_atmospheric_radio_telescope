@@ -73,9 +73,10 @@ def simulate_telescope_response(
                     mirror_dir=tmp_mirror_dir,
                     airshower_config=source_config,
                     site=site,
-                    antenna_positions_obslvl_m=telescope["mirror"][
-                        "scatter_center_positions_m"
-                    ],
+                    # the telescope's mirror as placed and pointed on the ground
+                    antenna_positions_obslvl_m=simtelescope.mirror_positions_ground(
+                        telescope
+                    ),
                     timing=timing,
                 )
 
@@ -117,6 +118,13 @@ def simulate_telescope_response(
             E_mirror = time_series.read(
                 path=os.path.join(out_dir, "mirror", "electric_fields.tar"),
             )
+            if source_config["__type__"] == "airshower":
+                # CoREAS fields are in the ground frame (x north, y west,
+                # z up); propagation and pixels work in the telescope frame.
+                # mirror/electric_fields.tar stays in the ground frame.
+                E_mirror = simtelescope.rotate_electric_fields_ground_to_telescope(
+                    electric_fields=E_mirror, telescope=telescope
+                )
             E_feed_horns_scatters = (
                 simtelescope.propagate_electric_field_from_mirror_to_sensor(
                     telescope=telescope,

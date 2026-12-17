@@ -35,7 +35,7 @@ LEGACY_U = {"crome": 4.7, "medium_size_telescope": 5.8, "large_size_telescope": 
 LEGACY_Q = {"crome": 0.52, "medium_size_telescope": 0.81, "large_size_telescope": 0.84}
 
 
-def build_telescope(key, propagator):
+def build_telescope(key, propagator, pointing=None, position_m=None):
     cfg = iart.telescopes.init(key)
     cfg["mirror"].pop("comment", None)
     cfg["sensor"].pop("comment", None)
@@ -45,6 +45,8 @@ def build_telescope(key, propagator):
         lnb=iart.lownoiseblock.init(cfg["lnb_key"]),
         speed_of_light_m_per_s=iart.signal.SPEED_OF_LIGHT_M_PER_S,
         huygens_propagator=propagator,
+        pointing=pointing,
+        position_m=position_m,
     )
     if propagator == "legacy":
         # Q of Table 3; only the legacy weights use it
@@ -138,6 +140,15 @@ def main():
     ap.add_argument("--telescope", default="large_size_telescope")
     ap.add_argument("--site", default="karlsruhe")
     ap.add_argument("--compare-legacy", action="store_true")
+    ap.add_argument(
+        "--pointing", choices=["shower", "zenith"], default="shower",
+        help="'shower': point the optical axis back along the shower's arrival "
+        "direction (default); 'zenith': straight up, as the published code.",
+    )
+    ap.add_argument(
+        "--mirror-height-m", type=float, default=0.0,
+        help="Height of the mirror vertex above the observation level.",
+    )
     args = ap.parse_args()
 
     out_dir = os.path.abspath(args.out_dir)
@@ -155,7 +166,17 @@ def main():
     }
     site = iart.sites.init(args.site)
 
-    tel = build_telescope(args.telescope, "kirchhoff")
+    pointing = (
+        iart.telescope.pointing_towards_airshower(source["primary_particle"])
+        if args.pointing == "shower"
+        else {"azimuth_rad": 0.0, "zenith_rad": 0.0}
+    )
+    position_m = np.array([0.0, 0.0, args.mirror_height_m])
+    tel = build_telescope(args.telescope, "kirchhoff", pointing, position_m)
+    z_ground = iart.telescope.mirror_positions_ground(tel)[:, 2]
+    print(f"pointing azimuth {np.rad2deg(pointing['azimuth_rad']):.1f} deg, "
+          f"zenith {np.rad2deg(pointing['zenith_rad']):.1f} deg; mirror points "
+          f"from {z_ground.min():.2f} m to {z_ground.max():.2f} m above the observation level")
     timing = iart.timing_and_sampling.make_timing_from_lnb(
         lnb=tel["lnb"], **iart.timing_and_sampling.default_config()
     )
@@ -163,7 +184,8 @@ def main():
     print(f"{args.particle} {args.energy_TeV} TeV, zenith {args.zenith_deg} deg, "
           f"telescope {args.telescope} at {r_core:.1f} m from the core")
 
-    summary = {"args": vars(args), "distance_to_core_m": r_core, "runs": {}}
+    summary = {"args": vars(args), "distance_to_core_m": r_core,
+               "pointing": pointing, "runs": {}}
     rows = []
 
     kdir = os.path.join(out_dir, "kirchhoff")
@@ -177,7 +199,7 @@ def main():
         if not os.path.exists(os.path.join(ldir, "mirror")):
             os.makedirs(ldir, exist_ok=True)
             shutil.copytree(os.path.join(kdir, "mirror"), os.path.join(ldir, "mirror"))
-        tel_l = build_telescope(args.telescope, "legacy")
+        tel_l = build_telescope(args.telescope, "legacy", pointing, position_m)
         dt_l = run(ldir, source, site, tel_l, timing, LEGACY_U[args.telescope])
         e_l = band_energies_eV(ldir, tel_l)
         rows.append((f"legacy (u={LEGACY_U[args.telescope]})", e_l))
@@ -203,7 +225,8 @@ def main():
     with open(os.path.join(out_dir, "summary.json"), "wt") as f:
         json.dump(summary, f, indent=2)
     title = (f"{args.particle} {args.energy_TeV:g} TeV, {args.telescope}, "
-             f"{r_core:.0f} m from core, zenith {args.zenith_deg:g} deg")
+             f"{r_core:.0f} m from core, zenith {args.zenith_deg:g} deg, "
+             f"pointing: {args.pointing}")
     plot(os.path.join(out_dir, "camera_bands.png"), tel, rows, title)
 
     print(json.dumps(summary["runs"], indent=1))

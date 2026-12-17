@@ -75,8 +75,22 @@ def make_field_of_view_region_edges(sensor, focal_length_m):
 
 
 def make_telescope_timing_and_site(
-    work_dir, config, telescope_key, sensor_distance_m=None
+    work_dir,
+    config,
+    telescope_key,
+    sensor_distance_m=None,
+    position_m=None,
+    pointing=None,
 ):
+    """
+    pointing : dict or None
+        Where the optical axis points to, {"azimuth_rad", "zenith_rad"}.
+        To look at an air shower use
+        telescope.pointing_towards_airshower(primary_particle).
+        Default: zenith.
+    position_m : array (3,) or None
+        Mirror vertex in the ground frame. Default: origin.
+    """
     telescope_config = config["telescopes"][telescope_key]
 
     if sensor_distance_m is not None:
@@ -102,6 +116,8 @@ def make_telescope_timing_and_site(
         feed_horn_combination=telescope_config.get(
             "feed_horn_combination", "mean"
         ),
+        position_m=position_m,
+        pointing=pointing,
     )
     tscope = calibration.add_calibration_to_telescope(
         telescope=tscope,

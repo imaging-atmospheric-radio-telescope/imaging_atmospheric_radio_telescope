@@ -428,10 +428,20 @@ def make_telescope(
     huygens_propagator="kirchhoff",
     huygens_max_frequency_Hz=None,
     feed_horn_combination="mean",
+    position_m=None,
+    pointing=None,
 ):
     """
     Parameters
     ----------
+    position_m : array (3,) or None
+        Position of the mirror's vertex in the ground frame (x north, y west,
+        z up, relative to the observation level). Default: origin.
+    pointing : dict or None
+        Direction the optical axis points to (towards the sky), as
+        {"azimuth_rad", "zenith_rad"} in the ground frame, azimuth from x
+        (north) towards y (west). Default: zenith. To look at an air shower,
+        use pointing_towards_airshower(primary_particle).
     huygens_propagator : str
         'kirchhoff' (default): Kirchhoff/Huygens-Fresnel kernel
         A_SM K / (2 pi c r) applied to dE/dt with exact delays. No calibration
@@ -464,6 +474,16 @@ def make_telescope(
     tele["huygens_propagator"] = huygens_propagator
     tele["huygens_max_frequency_Hz"] = huygens_max_frequency_Hz
     tele["feed_horn_combination"] = feed_horn_combination
+    tele["position_m"] = (
+        np.zeros(3) if position_m is None else np.asarray(position_m, dtype=float)
+    )
+    assert tele["position_m"].shape == (3,)
+    if pointing is None:
+        pointing = {"azimuth_rad": 0.0, "zenith_rad": 0.0}
+    tele["pointing"] = {
+        "azimuth_rad": float(pointing["azimuth_rad"]),
+        "zenith_rad": float(pointing["zenith_rad"]),
+    }
     tele["sensor"] = sensor
     tele["mirror"] = mirror
     tele["lnb"] = lnb
@@ -503,6 +523,8 @@ def make_telescope_like_other_but_different_sensor(telescope, sensor):
             "huygens_max_frequency_Hz", None
         ),
         feed_horn_combination=telescope.get("feed_horn_combination", "mean"),
+        position_m=copy.copy(telescope.get("position_m", None)),
+        pointing=copy.copy(telescope.get("pointing", None)),
     )
 
 
@@ -926,3 +948,76 @@ def calculate_airy_angle(telescope):
 def calculate_airy_disk_radius_in_focal_plane(telescope):
     theta_rad = calculate_airy_angle(telescope=telescope)
     return np.arctan(theta_rad) * telescope["mirror"]["focal_length_m"]
+
+
+# Pointing of the telescope
+# =========================
+# Telescope frame: optical axis +z, mirror vertex at the origin (as the mirror
+# and camera are built). Ground frame: x magnetic north, y west, z up, origin
+# on the observation level, as CORSIKA-CoREAS uses it.
+
+
+def rotation_matrix_from_pointing(azimuth_rad, zenith_rad):
+    """
+    Rotation R from the telescope frame to the ground frame:
+    R @ [0, 0, 1] is the pointing direction
+    [cos(az) sin(zd), sin(az) sin(zd), cos(zd)].
+    """
+    ca, sa = np.cos(azimuth_rad), np.sin(azimuth_rad)
+    cz, sz = np.cos(zenith_rad), np.sin(zenith_rad)
+    Ry = np.array([[cz, 0.0, sz], [0.0, 1.0, 0.0], [-sz, 0.0, cz]])
+    Rz = np.array([[ca, -sa, 0.0], [sa, ca, 0.0], [0.0, 0.0, 1.0]])
+    return Rz @ Ry
+
+
+def get_rotation_telescope_to_ground(telescope):
+    p = telescope.get("pointing", {"azimuth_rad": 0.0, "zenith_rad": 0.0})
+    return rotation_matrix_from_pointing(
+        azimuth_rad=p["azimuth_rad"], zenith_rad=p["zenith_rad"]
+    )
+
+
+def pointing_towards_airshower(primary_particle):
+    """
+    Pointing that looks back at where an air shower comes from.
+
+    CORSIKA's THETAP/PHIP (primary_particle zenith_rad/azimuth_rad) give the
+    direction of the primary's momentum, i.e. where it travels to: its
+    horizontal direction is (cos PHIP, sin PHIP). The shower comes from the
+    opposite direction, azimuth PHIP + pi, at the same zenith.
+    """
+    return {
+        "azimuth_rad": float(
+            np.mod(primary_particle["azimuth_rad"] + np.pi, 2.0 * np.pi)
+        ),
+        "zenith_rad": float(primary_particle["zenith_rad"]),
+    }
+
+
+def mirror_positions_ground(telescope):
+    """Mirror scatter centers in the ground frame."""
+    R = get_rotation_telescope_to_ground(telescope)
+    xyz = telescope["mirror"]["scatter_center_positions_m"]
+    return xyz @ R.T + telescope.get("position_m", np.zeros(3))
+
+
+def sensor_positions_ground(telescope):
+    """Feed horn centers in the ground frame."""
+    R = get_rotation_telescope_to_ground(telescope)
+    xyz = telescope["sensor"]["feed_horn_positions_m"]
+    return xyz @ R.T + telescope.get("position_m", np.zeros(3))
+
+
+def rotate_electric_fields_ground_to_telescope(electric_fields, telescope):
+    """
+    Returns a copy of the time series with its field vectors expressed in the
+    telescope frame: E_telescope = R^T E_ground. Energies are unchanged; the
+    x- and y-components become the camera's transverse components.
+    """
+    R = get_rotation_telescope_to_ground(telescope)
+    out = time_series.zeros_like(other=electric_fields)
+    x = electric_fields._x
+    assert x.shape[2] == 3
+    # row vectors: e_tel = e_ground @ R
+    out._x[:] = (x.reshape(-1, 3) @ R).reshape(x.shape).astype(x.dtype)
+    return out
